@@ -17,4 +17,5 @@ export default async () => {
   }
 }
 
-export const config: Config = { schedule: "0 6 * * *" }
+// Frankfurt, zoals de andere functies: dicht bij de databank en in de EU
+export const config: Config = { schedule: "0 6 * * *", region: "fra" }
