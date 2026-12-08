@@ -27,6 +27,7 @@
     <p class="label" style="margin-top:8px">Mijn leerlijn</p>
     <h1 id="titel">Welkom</h1>
     <div id="tester" class="melding verborgen"></div>
+    <div id="demotoegang"></div>
     <div id="niveau"></div>
     <div id="cijfers"></div>
     <h2>01 Mijn opleidingen</h2>
@@ -64,6 +65,36 @@
           $("#tester").classList.add("fout")
           $("#tester").innerHTML = `<strong>Je toegang tot het platform ontbreekt of is verlopen.</strong> Je cursussen blijven open zolang die toegang loopt; nu zijn ze dicht. Je voortgang en resultaten blijven bewaard. <a href="/aanvragen/?product=ABO-PLATFORM">Toegang tot het platform aanvragen</a>`
         }
+        // Gratis demotoegang (migratie 015): einddatum en, kort voor of na het einde, nog dagen aanvragen
+        const demoBlok = () => {
+          $("#demotoegang").innerHTML = (d.demotoegang || []).map((x) => {
+            const vraag = x.aangevraagd
+              ? `<span class="klein">Je vroeg nog ${x.demo_dagen} dagen aan. Je krijgt een mail zodra Betosoft ze toekent.</span>`
+              : x.verlopen || x.dagen_over <= 2
+                ? `<button class="knop klein" data-demo="${x.id}" type="button">Nog ${x.demo_dagen} dagen aanvragen</button>`
+                : ""
+            const tekst = x.verlopen
+              ? `<strong>Je gratis demotoegang tot ${esc(x.product)} liep af op ${datum(x.eind_datum)}.</strong> Je voortgang blijft bewaard.`
+              : `<strong>Gratis demotoegang tot ${esc(x.product)}</strong> tot en met ${datum(x.eind_datum)} (${x.dagen_over === 0 ? "laatste dag" : `nog ${x.dagen_over + 1} dagen`}).`
+            return `<div class="melding${x.verlopen ? " fout" : ""}">${tekst} Wil je de volledige cursus houden? <a href="/aanvragen/">Schrijf je in</a>.
+              ${vraag ? `<div style="margin-top:8px">${vraag}</div>` : ""}</div>`
+          }).join("")
+        }
+        demoBlok()
+        $("#demotoegang").addEventListener("click", async (e) => {
+          const k = e.target.closest("[data-demo]")
+          if (!k) return
+          k.disabled = true
+          try {
+            await api(`/api/leren/demotoegang/${k.dataset.demo}`, { methode: "POST" })
+            d.demotoegang.find((x) => x.id === k.dataset.demo).aangevraagd = true
+            demoBlok()
+          } catch (err) {
+            k.disabled = false
+            k.insertAdjacentHTML("afterend", ` <span class="klein">${esc(err.message)}</span>`)
+          }
+        })
+        if (location.hash === "#demotoegang") $("#demotoegang").scrollIntoView()
         const t = d.totaal
         $("#niveau").innerHTML = niveauBlok(t, `<a href="/scores/">klassement</a>`)
         const attesten = d.attesten.filter((a) => !a.ingetrokken_op)

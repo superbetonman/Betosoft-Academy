@@ -52,6 +52,7 @@
         <label><input type="radio" name="type" value="individueel" checked><strong>Ik als persoon</strong><span class="klein zacht">Eén cursist. Factuur op je eigen naam of op je bedrijf.</span></label>
         <label><input type="radio" name="type" value="onderneming"><strong>Een onderneming</strong><span class="klein zacht">Plaatsen voor meerdere medewerkers, met een eigen beheerder</span></label>
       </div>
+      <label class="check" id="demokeuze" style="margin-top:12px"><input type="checkbox" name="demo" id="demo"><span><strong>Gratis demotoegang</strong>: probeer de volledige cursus <span class="demodagen">7</span> dagen, zonder kosten. Na goedkeuring krijg je een mail. Daarna kun je nog dagen aanvragen.</span></label>
 
       <section id="sec-contact">
         <h2><span class="nr">02</span> <span id="titel-contact">Jouw gegevens</span></h2>
@@ -67,6 +68,7 @@
           <label class="veld"><span class="label">E-mail</span><input name="email" type="email" required maxlength="254" autocomplete="email"></label>
           <label class="veld"><span class="label">Telefoon (optioneel)</span><input name="telefoon" type="tel" maxlength="40" autocomplete="tel"></label>
         </div>
+        <label class="veld verborgen" id="demoorg"><span class="label">Onderneming (niet verplicht)</span><input name="demo_onderneming" maxlength="160" autocomplete="organization"></label>
       </section>
 
       <section id="sec-facturatie">

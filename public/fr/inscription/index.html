@@ -52,6 +52,7 @@
         <label><input type="radio" name="type" value="individueel" checked><strong>Moi, en tant que personne</strong><span class="klein zacht">Un participant. Facture à votre nom ou au nom de votre société.</span></label>
         <label><input type="radio" name="type" value="onderneming"><strong>Une entreprise</strong><span class="klein zacht">Des places pour plusieurs collaborateurs, avec son propre gestionnaire</span></label>
       </div>
+      <label class="check" id="demokeuze" style="margin-top:12px"><input type="checkbox" name="demo" id="demo"><span><strong>Accès démo gratuit</strong> : essayez la formation complète pendant <span class="demodagen">7</span> jours, sans frais. Après validation, vous recevez un e-mail. Ensuite, vous pouvez demander des jours supplémentaires.</span></label>
 
       <section id="sec-contact">
         <h2><span class="nr">02</span> <span id="titel-contact">Vos coordonnées</span></h2>
@@ -67,6 +68,7 @@
           <label class="veld"><span class="label">E-mail</span><input name="email" type="email" required maxlength="254" autocomplete="email"></label>
           <label class="veld"><span class="label">Téléphone (facultatif)</span><input name="telefoon" type="tel" maxlength="40" autocomplete="tel"></label>
         </div>
+        <label class="veld verborgen" id="demoorg"><span class="label">Entreprise (facultatif)</span><input name="demo_onderneming" maxlength="160" autocomplete="organization"></label>
       </section>
 
       <section id="sec-facturatie">

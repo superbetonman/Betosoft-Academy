@@ -4,6 +4,7 @@ import { eigenAanvraag, zetDemo } from "../lib/sessie.mts"
 import { randomInt } from "node:crypto"
 import { hashToken, nieuwToken } from "../lib/demo.mts"
 import { verstuur } from "../lib/mail.mts"
+import { meldBeheer, esc as escM } from "../lib/melding.mts"
 
 /**
  * POST /api/demo/aanvraag — demoformulier (migratie 013): naam, e-mail, telefoon, onderneming, cursus, taal.
@@ -54,6 +55,9 @@ async function aanvraag(req: Request, context: Context) {
   // misbruik beperken: max. 5 aanvragen per adres per uur, 200 in totaal per uur (mailkrediet)
   const [n] = await db()`SELECT count(*) FILTER (WHERE email = ${email})::int AS adres, count(*)::int AS alle FROM demo_bezoekers WHERE aangevraagd_op > now() - interval '1 hour'`
   if (n.adres >= 5 || n.alle >= 200) return fout(F("Te veel aanvragen. Probeer het later opnieuw.", "Trop de demandes. Réessayez plus tard."), 429)
+  // Beheer → Demo: een gedeactiveerd adres krijgt geen nieuwe toegang (migratie 015)
+  const [geblokt] = await db()`SELECT 1 FROM demo_bezoekers WHERE email = ${email} AND gedeactiveerd_op IS NOT NULL LIMIT 1`
+  if (geblokt) return fout(F("Voor dit e-mailadres is de demo niet beschikbaar. Neem contact op met Betosoft.", "La démo n'est pas disponible pour cette adresse e-mail. Contactez Betosoft."), 403)
 
   const token = nieuwToken()
   const pin = String(randomInt(0, 1000000)).padStart(6, "0")
@@ -84,6 +88,19 @@ async function aanvraag(req: Request, context: Context) {
   }
   const viaSms = await sms(telefoon, `${F("Betosoft Academy: je code voor de demo is", "Betosoft Academy : votre code pour la démo est")} ${pin}`)
   await db()`UPDATE demo_bezoekers SET verstuurd_via = ${viaSms ? "mail+sms" : "mail"} WHERE id = ${r.id}`
+  await meldBeheer("demo", {
+    onderwerp: `Demo-aanvraag: ${naam}${onderneming ? ` (${onderneming})` : ""} · ${code}${fr ? " FR" : ""}`,
+    titel: "Nieuwe demo-aanvraag",
+    velden: [
+      ["Naam", escM(naam)],
+      ["E-mail", escM(email)],
+      ["Telefoon", escM(telefoon)],
+      ["Onderneming", escM(onderneming)],
+      ["Demo", escM(`${c.titel} (${code})${fr ? ", Frans" : ""}`)],
+    ],
+    link: `${basis}/beheer/#demo`,
+    knop: "Naar de demo-bezoekers",
+  })
   return json({ ok: true, mail: true, id: r.id })
 }
 
@@ -96,7 +113,7 @@ async function codeControle(req: Request, context: Context) {
   if (!id || !UUID.test(id) || pin.length !== 6) return fout(F("Vul de code van 6 cijfers in.", "Saisissez le code de 6 chiffres."))
   const [r] = await db()`
     UPDATE demo_bezoekers SET code_pogingen = code_pogingen + 1
-    WHERE id = ${id} AND verstuurd_via LIKE 'mail%' AND aangevraagd_op > now() - interval '24 hours' AND code_pogingen < 5
+    WHERE id = ${id} AND verstuurd_via LIKE 'mail%' AND gedeactiveerd_op IS NULL AND aangevraagd_op > now() - interval '24 hours' AND code_pogingen < 5
     RETURNING id, cursus, taal, code_hash`
   if (!r) return fout(F("Deze code is niet meer geldig. Vraag een nieuwe aan.", "Ce code n'est plus valable. Demandez-en un nouveau."), 403)
   if (r.code_hash !== hashToken(id + ":" + pin)) return fout(F("Deze code klopt niet.", "Ce code n'est pas correct."), 403)

@@ -7,7 +7,7 @@ import { aangemeld, leesDemo, zetDemo } from "./sessie.mts"
  * Demo enkel na registratie (migratie 013). demoPoort() staat voor elke demo (NL en FR):
  *  - aangemeld (cursist, onderneming, beheer): gewoon door;
  *  - ?toegang=<link uit de mail>: cookie zetten en door naar dezelfde pagina zonder de link;
- *  - geldig demo-cookie: bezoek noteren en door;
+ *  - geldig demo-cookie: bezoek noteren en door (niet als Beheer → Demo de toegang deactiveerde of de lijn verwijderde);
  *  - anders: het formulier (naam, e-mail, telefoon, onderneming).
  */
 export const hashToken = (t: string) => createHash("sha256").update(t).digest("hex")
@@ -20,7 +20,7 @@ async function bezoek(id: string, code: string) {
   const r = await db()`
     UPDATE demo_bezoekers SET bezoeken = bezoeken + 1, laatst_bezocht_op = now(), bevestigd_op = coalesce(bevestigd_op, now()),
       cursussen_bekeken = CASE WHEN ${code} = ANY(cursussen_bekeken) THEN cursussen_bekeken ELSE cursussen_bekeken || ${code}::text END
-    WHERE id = ${id} AND verstuurd_via LIKE 'mail%' RETURNING id`
+    WHERE id = ${id} AND verstuurd_via LIKE 'mail%' AND gedeactiveerd_op IS NULL RETURNING id`
   return r.length > 0
 }
 
@@ -29,7 +29,7 @@ export async function demoPoort(req: Request, context: Context, code: string, ta
   const url = new URL(req.url)
   const tok = url.searchParams.get("toegang")
   if (tok) {
-    const [r] = await db()`SELECT id FROM demo_bezoekers WHERE token_hash = ${hashToken(tok)} AND verstuurd_via LIKE 'mail%' AND aangevraagd_op > now() - make_interval(days => ${LINK_DAGEN})`
+    const [r] = await db()`SELECT id FROM demo_bezoekers WHERE token_hash = ${hashToken(tok)} AND verstuurd_via LIKE 'mail%' AND gedeactiveerd_op IS NULL AND aangevraagd_op > now() - make_interval(days => ${LINK_DAGEN})`
     if (r) {
       zetDemo(context, r.id)
       await bezoek(r.id, code)

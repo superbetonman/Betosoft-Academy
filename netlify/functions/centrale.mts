@@ -3,6 +3,7 @@ import { db, json, fout, dbFout, tekst, UUID, EMAIL } from "../lib/db.mts"
 import { aangemeld, eigenAanvraag, type Gebruiker } from "../lib/sessie.mts"
 import { maakUitnodiging } from "../lib/uitnodiging.mts"
 import { laadDeelnemers, leerlijn, volleNaam } from "../lib/leerlijn.mts"
+import { meldAanvraag } from "../lib/melding.mts"
 
 /**
  * Portaal voor de beheerder van een onderneming (in de code: centrale) of van een locatie.
@@ -220,13 +221,14 @@ const routes: Record<string, Handler> = {
     return json({ ok: true, id: l.id })
   },
 
-  "POST rechten/verlenging": async ({ id: rid, bereik, hoofd, b }) => {
+  "POST rechten/verlenging": async ({ id: rid, bereik, hoofd, b, req }) => {
     if (!(await rechtInBereik(rid, hoofd, bereik))) return fout("Opleiding niet gevonden.", 404)
     const [r] = await sql()`SELECT vraag_verlenging(${rid}::uuid, ${tekst(b.opmerking, 300)}) AS id`
+    await meldAanvraag(r.id, req)
     return json({ ok: true, aanvraag: r.id })
   },
 
-  "POST bestelling": async ({ b, ik, hoofd }) => {
+  "POST bestelling": async ({ b, ik, hoofd, req }) => {
     // Extra plaatsen of een nieuwe opleiding bestellen: komt als aanvraag bij Betosoft binnen
     const product = uuid(b.product_id)
     const n = Number(b.aantal_plaatsen)
@@ -235,10 +237,11 @@ const routes: Record<string, Handler> = {
     const [o] = await sql()`SELECT naam, btw_nummer, adres FROM organisaties WHERE id = ${hoofd}`
     const [p] = await sql()`SELECT id FROM producten WHERE id = ${product} AND product_te_koop(id)`
     if (!p) return fout("Deze opleiding is niet beschikbaar.")
-    await sql()`
+    const [a] = await sql()`
       INSERT INTO aanvragen (type, voornaam, achternaam, email, organisatie_naam, btw_nummer, adres, product_id, aantal_plaatsen, opmerking, organisatie_id, gebruiker_id)
       VALUES ('centrale', ${ik.voornaam}, ${ik.achternaam}, ${ik.email}, ${o.naam}, ${o.btw_nummer}, ${o.adres}, ${product}, ${n},
-              ${["Bestelling via het portaal van de onderneming", tekst(b.opmerking, 500)].filter(Boolean).join(" · ")}, ${hoofd}, ${ik.id})`
+              ${["Bestelling via het portaal van de onderneming", tekst(b.opmerking, 500)].filter(Boolean).join(" · ")}, ${hoofd}, ${ik.id}) RETURNING id`
+    await meldAanvraag(a.id, req)
     return json({ ok: true })
   },
 

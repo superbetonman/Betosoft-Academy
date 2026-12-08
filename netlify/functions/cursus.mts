@@ -130,6 +130,18 @@ export default async (req: Request, context: Context) => {
           "Toegang tot het platform aanvragen",
           403,
         )
+      // Gratis demotoegang afgelopen (migratie 015): nog dagen aanvragen op Mijn leerlijn
+      const [demo] = await db()`
+        SELECT 1 FROM toegangsrechten tr WHERE tr.demo AND tr.gebruiker_id = ${g.id} AND tr.status = 'actief'
+          AND tr.eind_datum < current_date AND ${code} = ANY(product_cursussen(tr.product_id)) LIMIT 1`
+      if (demo)
+        return pagina(
+          "Je demotoegang is afgelopen",
+          "Je gratis toegang tot deze cursus is afgelopen. Je voortgang blijft bewaard. Vraag op Mijn leerlijn nog dagen aan, of schrijf je in voor de volledige cursus.",
+          "/leren/#demotoegang",
+          "Nog dagen aanvragen",
+          403,
+        )
       return pagina(
         "Geen toegang tot deze cursus",
         "Je hebt nog geen toegang tot de volledige cursus. Bekijk de demo, of vraag toegang via je onderneming of via een inschrijving.",

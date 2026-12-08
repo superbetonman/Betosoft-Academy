@@ -243,13 +243,14 @@ function aanvraagRij(a) {
   return `
   <div class="rij">
     <div>
-      <div class="titel">${org ? esc(a.organisatie_naam || naam) : esc(naam || a.email)} <span class="tag">${a.type === "verlenging" ? "verlenging" : org ? "onderneming" : "persoon"}</span></div>
+      <div class="titel">${org ? esc(a.organisatie_naam || naam) : esc(naam || a.email)} <span class="tag">${a.demo ? (a.type === "verlenging" ? "demotoegang hernieuwen" : "gratis demotoegang") : a.type === "verlenging" ? "verlenging" : org ? "onderneming" : "persoon"}</span></div>
       <div class="meta">
         ${org ? `<span>${esc(naam)}</span>` : ""}
-        ${!org && a.organisatie_naam ? `<span>factuur op <strong>${esc(a.organisatie_naam)}</strong>${a.btw_nummer ? ` · <span class="mono">${esc(a.btw_nummer)}</span>` : ""}</span>` : ""}
+        ${a.demo && a.organisatie_naam ? `<span>${esc(a.organisatie_naam)}</span>` : ""}
+        ${!org && !a.demo && a.organisatie_naam ? `<span>factuur op <strong>${esc(a.organisatie_naam)}</strong>${a.btw_nummer ? ` · <span class="mono">${esc(a.btw_nummer)}</span>` : ""}</span>` : ""}
         <span>${esc(a.email)}</span>
         <span>${esc(a.product)}${a.aantal_plaatsen > 1 ? ` · <span class="mono">${a.aantal_plaatsen}</span> plaatsen` : ""}</span>
-        ${a.bedrag_excl_btw !== null ? `<span class="mono">${euro(a.bedrag_excl_btw)} excl. btw</span>` : `<span class="status s-aandacht">geen prijs</span>`}
+        ${a.demo ? `<span>gratis · ${a.demo_dagen} dagen${a.recht_eind ? ` · nu tot <span class="mono">${datum(a.recht_eind)}</span>` : ""}</span>` : a.bedrag_excl_btw !== null ? `<span class="mono">${euro(a.bedrag_excl_btw)} excl. btw</span>` : `<span class="status s-aandacht">geen prijs</span>`}
         <span class="mono">${tijdstip(a.ingediend_op)}</span>
         ${a.factuurnummer ? `<span>factuur <span class="mono">${esc(a.factuurnummer)}</span></span>` : ""}
         ${aanvraagStatus(a.status)}
@@ -257,7 +258,7 @@ function aanvraagRij(a) {
     </div>
     <div class="knoppen">
       <button class="knop stil klein" data-actie="aanvraagDetail" data-id="${a.id}">Details</button>
-      ${a.status === "nieuw" ? `<button class="knop licht klein" data-actie="factureer" data-id="${a.id}">Factuur noteren</button>` : ""}
+      ${a.status === "nieuw" && !a.demo ? `<button class="knop licht klein" data-actie="factureer" data-id="${a.id}">Factuur noteren</button>` : ""}
       ${open ? `<button class="knop klein" data-actie="activeer" data-id="${a.id}">Activeren</button>` : ""}
       ${open ? `<button class="knop gevaar klein" data-actie="weiger" data-id="${a.id}">Weigeren</button>` : ""}
     </div>
@@ -751,7 +752,18 @@ tabs.instellingen = async () => {
       ${sup ? `<button class="knop" type="submit">Opslaan</button>` : ""}
     </form>
 
-    <h2>03 Beheerders</h2>
+    <h2>03 Meldingen per mail en demotoegang</h2>
+    <form id="meldform" class="paneel" style="max-width:640px">
+      <label class="veld"><span class="label">Ontvangers (komma tussen de adressen; leeg = de superadmins)</span><input name="melding_email" maxlength="600" value="${esc(inst.melding_email ?? "")}" placeholder="naam@bedrijf.be, collega@bedrijf.be" ${sup ? "" : "disabled"}></label>
+      <label class="check"><input type="checkbox" name="melding_demo" ${inst.melding_demo !== false ? "checked" : ""} ${sup ? "" : "disabled"}><span>Mail bij elke nieuwe demo-aanvraag</span></label>
+      <label class="check"><input type="checkbox" name="melding_aanvraag" ${inst.melding_aanvraag !== false ? "checked" : ""} ${sup ? "" : "disabled"}><span>Mail bij elke nieuwe aanvraag (inschrijving, gratis demotoegang, bestelling, verlenging)</span></label>
+      <label class="check"><input type="checkbox" name="dagrapport" ${inst.dagrapport !== false ? "checked" : ""} ${sup ? "" : "disabled"}><span>Elke ochtend een rapport over het gebruik (rond 7 uur)</span></label>
+      <label class="veld" style="max-width:280px;margin-top:12px"><span class="label">Gratis demotoegang (dagen)</span><input name="demo_dagen" type="number" min="1" max="60" class="mono" value="${inst.demo_dagen ?? 7}" ${sup ? "" : "disabled"}></label>
+      <p class="klein zacht">Gratis demotoegang: de bezoeker vinkt dit aan op het inschrijfformulier, jij activeert in Aanvragen. Na afloop vraagt hij via een link nog evenveel dagen aan; jij keurt goed.</p>
+      <div class="knoppen">${sup ? `<button class="knop" type="submit">Opslaan</button>` : ""}<button class="knop licht" type="button" id="rapportnu">Rapport nu naar mij sturen</button></div>
+    </form>
+
+    <h2>04 Beheerders</h2>
     <div class="lijst">${beheerders.map((b) => `<div class="rij"><div>
       <div class="titel">${esc(b.gebruikersnaam || b.email)} <span class="tag">${b.rol}</span> ${!b.actief ? `<span class="status s-indicatief">uitgeschakeld</span>` : ""}</div>
       <div class="meta"><span>${esc(b.email)}</span><span>laatst aangemeld <span class="mono">${tijdstip(b.laatst_aangemeld_op)}</span></span></div></div>
@@ -759,7 +771,7 @@ tabs.instellingen = async () => {
     </div>`).join("")}</div>
     ${sup ? `<div class="knoppen" style="margin-top:8px"><button class="knop licht klein" data-actie="beheerderToevoegen">Beheerder toevoegen</button></div>` : ""}
 
-    <h2>04 Mijn wachtwoord</h2>
+    <h2>05 Mijn wachtwoord</h2>
     <form id="wwform" class="paneel" style="max-width:520px">
       <label class="veld"><span class="label">Huidig wachtwoord</span><input type="password" name="huidig" autocomplete="current-password" required></label>
       <label class="veld"><span class="label">Nieuw wachtwoord (minstens 12 tekens)</span><input type="password" name="nieuw" minlength="12" autocomplete="new-password" required></label>
@@ -774,6 +786,31 @@ tabs.instellingen = async () => {
       herlaad()
     } catch (err) {
       toast(err.message, true)
+    }
+  })
+  $("#meldform").addEventListener("submit", async (e) => {
+    e.preventDefault()
+    const f = e.target
+    try {
+      await api("/api/beheer/instellingen/meldingen", {
+        methode: "POST",
+        data: { melding_email: f.melding_email.value, melding_demo: f.melding_demo.checked, melding_aanvraag: f.melding_aanvraag.checked, dagrapport: f.dagrapport.checked, demo_dagen: Number(f.demo_dagen.value) },
+      })
+      toast("Instellingen opgeslagen")
+      herlaad()
+    } catch (err) {
+      toast(err.message, true)
+    }
+  })
+  $("#rapportnu").addEventListener("click", async (e) => {
+    e.target.disabled = true
+    try {
+      const r = await api("/api/beheer/rapport", { methode: "POST" })
+      toast(`Rapport verstuurd naar ${r.naar.join(", ")}`)
+    } catch (err) {
+      toast(err.message, true)
+    } finally {
+      e.target.disabled = false
     }
   })
   $("#wwform").addEventListener("submit", async (e) => {
@@ -800,36 +837,85 @@ const actieNamen = {
   uitnodiging_gemaakt: "Uitnodiging gemaakt", account_geactiveerd: "Account geactiveerd", wachtwoord_gewijzigd: "Wachtwoord gewijzigd",
   locatie_toegevoegd: "Locatie toegevoegd", rol_gewijzigd: "Rol gewijzigd",
   cursus_online: "Cursus online", cursus_offline: "Cursus offline", cursus_startpagina: "Startpagina gewijzigd",
+  demo_gedeactiveerd: "Demo gedeactiveerd", demo_geactiveerd: "Demo geactiveerd", demo_verwijderd: "Demo-bezoeker verwijderd",
+  demo_hernieuwing_gevraagd: "Demotoegang: hernieuwing gevraagd",
 }
 // =============== DEMO-BEZOEKERS ===============
 // Wie het demoformulier invulde (naam, e-mail, telefoon), welke demo's hij opende en hoe vaak.
 tabs.demo = async () => {
   const { bezoekers } = await api("/api/beheer/demo")
+  window._demo = Object.fromEntries(bezoekers.map((b) => [b.id, b]))
   const via = { mail: "mail", "mail+sms": "mail en sms", mislukt: "mail mislukt, geen toegang", direct: "zonder mail (oud, vervallen)" }
+  const uit = bezoekers.filter((b) => b.gedeactiveerd_op).length
   inhoud.innerHTML = `<h1>Demo-bezoekers</h1>
-    <p class="zacht klein">Wie een demo wil bekijken, vult naam, e-mail en telefoon in en krijgt per mail een persoonlijke link en code. Zonder link of code geen toegang. Geopend = link of code gebruikt.</p>
+    <p class="zacht klein">Wie een demo wil bekijken, vult naam, e-mail en telefoon in en krijgt per mail een persoonlijke link en code. Zonder link of code geen toegang. Geopend = link of code gebruikt.
+      De demo is publiek: iedereen die de demopagina opent, kan het formulier invullen. <strong>Deactiveren</strong> sluit de demo voor dat e-mailadres (alle lijnen, ook nieuwe aanvragen); <strong>verwijderen</strong> wist de lijn.</p>
     <div class="balk"><button class="knop licht klein" id="democsv" ${bezoekers.length ? "" : "disabled"}>Download als CSV</button>
-      <span class="zacht klein">${bezoekers.length} aanvragen · ${bezoekers.filter((b) => b.bevestigd_op).length} geopend</span></div>
+      <span class="zacht klein">${bezoekers.length} aanvragen · ${bezoekers.filter((b) => b.bevestigd_op).length} geopend${uit ? ` · ${uit} gedeactiveerd` : ""}</span></div>
     ${bezoekers.length ? `<div class="scroll-x paneel" style="padding:0"><table class="eenvoudig">
-      <thead><tr><th>Aangevraagd</th><th>Naam</th><th>Contact</th><th>Onderneming</th><th>Demo</th><th>Geopend</th><th class="num">Bezoeken</th><th>Laatst</th></tr></thead>
-      <tbody>${bezoekers.map((b) => `<tr>
+      <thead><tr><th>Aangevraagd</th><th>Naam</th><th>Contact</th><th>Onderneming</th><th>Demo</th><th>Geopend</th><th class="num">Bezoeken</th><th>Laatst</th><th></th></tr></thead>
+      <tbody>${bezoekers.map((b) => `<tr${b.gedeactiveerd_op ? ` style="opacity:.6"` : ""}>
         <td class="mono klein">${tijdstip(b.aangevraagd_op)}</td>
         <td>${esc(b.naam)}</td>
         <td class="klein"><a href="mailto:${esc(b.email)}">${esc(b.email)}</a><br><a class="mono" href="tel:${esc(b.telefoon)}">${esc(b.telefoon)}</a></td>
         <td class="klein">${esc(b.onderneming || "")}</td>
         <td class="mono klein">${esc(b.cursus)}${b.taal === "fr" ? " (FR)" : ""}${(b.cursussen_bekeken || []).filter((c) => c !== b.cursus).length ? `<br><span class="zacht">ook ${esc(b.cursussen_bekeken.filter((c) => c !== b.cursus).join(", "))}</span>` : ""}</td>
-        <td class="klein">${b.bevestigd_op ? `<span class="status s-conform">ja</span>` : `<span class="status s-indicatief">nog niet</span>`}<br><span class="zacht">${esc(via[b.verstuurd_via] || "")}</span></td>
+        <td class="klein">${b.gedeactiveerd_op ? `<span class="status s-aandacht">gedeactiveerd</span>` : b.bevestigd_op ? `<span class="status s-conform">ja</span>` : `<span class="status s-indicatief">nog niet</span>`}<br><span class="zacht">${esc(via[b.verstuurd_via] || "")}</span></td>
         <td class="num mono">${b.bezoeken}</td>
-        <td class="mono klein">${b.laatst_bezocht_op ? tijdstip(b.laatst_bezocht_op) : ""}</td></tr>`).join("")}</tbody>
+        <td class="mono klein">${b.laatst_bezocht_op ? tijdstip(b.laatst_bezocht_op) : ""}</td>
+        <td><div class="knoppen" style="flex-wrap:nowrap">
+          ${b.gedeactiveerd_op
+            ? `<button class="knop licht klein" data-actie="demoActief" data-id="${b.id}" data-actief="1">Activeren</button>`
+            : `<button class="knop stil klein" data-actie="demoActief" data-id="${b.id}" data-actief="0">Deactiveren</button>`}
+          <button class="knop gevaar klein" data-actie="demoVerwijder" data-id="${b.id}" title="Lijn verwijderen" aria-label="Lijn verwijderen">Verwijderen</button>
+        </div></td></tr>`).join("")}</tbody>
     </table></div>` : `<div class="leeg">Nog geen aanvragen voor een demo.</div>`}`
   $("#democsv")?.addEventListener("click", () => {
-    const kol = ["aangevraagd_op", "naam", "email", "telefoon", "onderneming", "cursus", "taal", "bevestigd_op", "bezoeken", "laatst_bezocht_op", "cursussen_bekeken"]
+    const kol = ["aangevraagd_op", "naam", "email", "telefoon", "onderneming", "cursus", "taal", "bevestigd_op", "bezoeken", "laatst_bezocht_op", "cursussen_bekeken", "gedeactiveerd_op"]
     const cel = (v) => `"${String(Array.isArray(v) ? v.join(" ") : v ?? "").replace(/"/g, '""')}"`
     const csv = "\ufeff" + [kol.join(";"), ...bezoekers.map((b) => kol.map((k) => cel(b[k])).join(";"))].join("\r\n")
     const a = document.createElement("a")
     a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }))
     a.download = `demo-bezoekers-${new Date().toISOString().slice(0, 10)}.csv`
     a.click()
+  })
+}
+
+acties.demoActief = ({ id, actief }) => {
+  const b = window._demo?.[id]
+  if (!b) return
+  const aan = actief === "1"
+  const lijnen = Object.values(window._demo).filter((x) => x.email.toLowerCase() === b.email.toLowerCase()).length
+  dialoog({
+    titel: aan ? "Demotoegang activeren" : "Demotoegang deactiveren",
+    inhoud: aan
+      ? `<p><strong>${esc(b.naam)}</strong> (${esc(b.email)}) kan de demo weer openen met de bestaande link of in de browser waar de demo al open stond, en kan een nieuwe link aanvragen.</p>`
+      : `<p><strong>${esc(b.naam)}</strong> (${esc(b.email)}) kan de demo niet meer openen: de link, de code en de browser waarin de demo open stond, werken niet meer. Een nieuwe aanvraag met dit adres wordt geweigerd.</p>
+         ${lijnen > 1 ? `<p class="klein zacht">Geldt voor alle ${lijnen} lijnen met dit e-mailadres.</p>` : ""}`,
+    knop: aan ? "Activeren" : "Deactiveren",
+    klasse: aan ? "knop" : "knop gevaar",
+    bij: async () => {
+      await api(`/api/beheer/demo/${id}/actief`, { methode: "POST", data: { actief: aan } })
+      toast(aan ? "Demotoegang geactiveerd" : "Demotoegang gedeactiveerd")
+      herlaad()
+    },
+  })
+}
+
+acties.demoVerwijder = ({ id }) => {
+  const b = window._demo?.[id]
+  if (!b) return
+  dialoog({
+    titel: "Lijn verwijderen",
+    inhoud: `<p>De aanvraag van <strong>${esc(b.naam)}</strong> (${esc(b.email)}, ${esc(b.cursus)}, ${tijdstip(b.aangevraagd_op)}) wordt gewist. Dit kun je niet ongedaan maken.</p>
+      <p class="klein zacht">De link en de code van deze aanvraag werken daarna niet meer. Wil je ook nieuwe aanvragen van dit adres tegenhouden, kies dan <strong>Deactiveren</strong>.</p>`,
+    knop: "Verwijderen",
+    klasse: "knop gevaar",
+    bij: async () => {
+      await api(`/api/beheer/demo/${id}/verwijder`, { methode: "POST" })
+      toast("Lijn verwijderd")
+      herlaad()
+    },
   })
 }
 
@@ -952,8 +1038,16 @@ acties.factureer = ({ id }) =>
 acties.activeer = ({ id }) => {
   const a = window._aanvragen[id]
   dialoog({
-    titel: "Toegang activeren",
-    inhoud: a.type === "verlenging"
+    titel: a.demo ? (a.type === "verlenging" ? "Demotoegang hernieuwen" : "Gratis demotoegang activeren") : "Toegang activeren",
+    inhoud: a.demo
+      ? a.type === "verlenging"
+        ? `<p><strong>${esc([a.voornaam, a.achternaam].filter(Boolean).join(" ") || a.email)}</strong> krijgt opnieuw <span class="mono">${a.demo_dagen}</span> dagen gratis toegang tot <strong>${esc(a.product)}</strong>, vanaf vandaag tot en met <span class="mono">${datum(plusDagen(a.demo_dagen - 1))}</span>.</p>
+          <input type="hidden" name="start_datum" value="${vandaag()}">
+          <p class="klein zacht">De persoon krijgt een mail (als de mail ingesteld is).</p>`
+        : `<p><strong>${esc([a.voornaam, a.achternaam].join(" "))}</strong>${a.organisatie_naam ? ` (${esc(a.organisatie_naam)})` : ""} krijgt <span class="mono">${a.demo_dagen}</span> dagen gratis toegang tot <strong>${esc(a.product)}</strong>. Geen factuur.</p>
+          <label class="veld" style="max-width:240px"><span class="label">Startdatum</span><input name="start_datum" type="date" value="${vandaag()}" required></label>
+          <p class="klein zacht">Na activatie krijgt de persoon een mail met de link om een wachtwoord te kiezen (als de mail ingesteld is); je ziet de link ook hier. Na afloop kan hij via Mijn leerlijn nog dagen aanvragen.</p>`
+      : a.type === "verlenging"
       ? `<p>De toegang tot <strong>${esc(a.product)}</strong> van <strong>${esc(a.organisatie_naam || a.voornaam || a.email)}</strong> wordt met 1 maand verlengd, vanaf het huidige einde.</p>
       <input type="hidden" name="start_datum" value="${vandaag()}">
       <label class="veld"><span class="label">Factuurnummer</span><input name="factuurnummer" maxlength="60" class="mono" value="${esc(a.factuurnummer || "")}"></label>`
@@ -969,13 +1063,18 @@ acties.activeer = ({ id }) => {
       const r = await api(`/api/beheer/aanvragen/${id}/activeer`, { methode: "POST", data: fd })
       herlaad()
       if (r.uitnodiging) {
-        dialoog({ titel: "Toegang geactiveerd", inhoud: uitnodigingHtml(r.uitnodiging, r.uitnodiging.wie) })
+        dialoog({ titel: "Toegang geactiveerd", inhoud: (r.gemaild ? `<div class="melding">De uitnodiging is gemaild naar ${esc(a.email)}.</div>` : "") + uitnodigingHtml(r.uitnodiging, r.uitnodiging.wie) })
         koppelKopieer()
         return false
       }
-      toast("Toegang geactiveerd")
+      toast(a.demo ? (r.gemaild ? `Demotoegang geactiveerd, mail verstuurd naar ${a.email}` : "Demotoegang geactiveerd (geen mail verstuurd)") : "Toegang geactiveerd")
     },
   })
+}
+const plusDagen = (n) => {
+  const d = new Date()
+  d.setDate(d.getDate() + n)
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`
 }
 
 acties.weiger = ({ id }) =>

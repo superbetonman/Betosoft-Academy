@@ -3,6 +3,7 @@ const productSel = document.getElementById("product")
 const prijsEl = document.getElementById("prijs")
 const melding = document.getElementById("melding")
 let producten = []
+let demoDagen = 7
 
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c])
 const euro = (n) => new Intl.NumberFormat("nl-BE", { style: "currency", currency: "EUR" }).format(Number(n))
@@ -12,7 +13,9 @@ const periode = (p) =>
 async function laadProducten() {
   try {
     const res = await fetch("/api/producten")
-    producten = (await res.json()).producten || []
+    const d = await res.json()
+    producten = d.producten || []
+    if (d.regels?.demo_dagen) demoDagen = d.regels.demo_dagen
   } catch {
     producten = []
   }
@@ -34,16 +37,20 @@ async function laadProducten() {
     const p = producten.find((x) => x.code === vooraf)
     if (p) productSel.value = p.id
   }
-  toonPrijs()
+  document.querySelectorAll(".demodagen").forEach((el) => (el.textContent = demoDagen))
+  typeWissel()
 }
 
-const isOnderneming = () => form.type.value === "onderneming"
+// Gratis demotoegang (vinkje): enkel als persoon, zonder factuur en zonder prijs; enkel cursussen, geen abonnement.
+const isDemo = () => form.demo.checked
+const isOnderneming = () => !isDemo() && form.type.value === "onderneming"
 
 function toonPrijs() {
   const p = producten.find((x) => x.id === productSel.value)
   const onderneming = isOnderneming()
   const n = Math.max(1, Number(form.aantal_plaatsen.value) || 1)
   if (!p) return (prijsEl.textContent = "")
+  if (isDemo()) return (prijsEl.textContent = `Gratis · ${demoDagen} dagen toegang tot de volledige cursus, zonder kosten. Na goedkeuring krijg je een mail.`)
   if (p.prijs_excl_btw === null) return (prijsEl.textContent = `Prijs op aanvraag · ${periode(p)}`)
   const tot = onderneming ? ` · ${n} plaatsen: ${euro(p.prijs_excl_btw * n)} excl. btw` : ""
   prijsEl.textContent = `${euro(p.prijs_excl_btw)} excl. btw ${onderneming ? "per plaats " : ""}· ${periode(p)}${tot}`
@@ -58,7 +65,7 @@ function toonPrijs() {
 // Bedrijfsgegevens: verplicht voor een onderneming, optioneel (vinkje) voor een persoon.
 // Een uitgeschakelde fieldset gaat niet mee in het formulier.
 function toonBedrijf() {
-  const zichtbaar = isOnderneming() || form.factuur_bedrijf.checked
+  const zichtbaar = isOnderneming() || (!isDemo() && form.factuur_bedrijf.checked)
   const blok = document.getElementById("bedrijfblok")
   blok.classList.toggle("verborgen", !zichtbaar)
   blok.disabled = !zichtbaar
@@ -80,12 +87,23 @@ function typeWissel() {
   document.getElementById("beheerinfo").classList.toggle("verborgen", !onderneming)
   document.getElementById("bedrijfkeuze").classList.toggle("verborgen", onderneming)
   document.getElementById("plaatsenblok").classList.toggle("verborgen", !onderneming)
+  const demo = isDemo()
+  form.querySelector(".keuze").classList.toggle("verborgen", demo)
+  facturatie.classList.toggle("verborgen", demo)
+  document.getElementById("demoorg").classList.toggle("verborgen", !demo)
+  document.getElementById("verstuur").textContent = demo ? "Demotoegang aanvragen" : "Aanvraag versturen"
+  productSel.querySelectorAll("option").forEach((o) => {
+    const p = producten.find((x) => x.id === o.value)
+    o.disabled = demo && p?.type === "abonnement"
+  })
+  if (demo && producten.find((x) => x.id === productSel.value)?.type === "abonnement") productSel.value = ""
+  if (demo) form.querySelectorAll("section:not(.verborgen) .nr").forEach((el, i) => (el.textContent = String(i + 2).padStart(2, "0")))
   toonBedrijf()
   toonPrijs()
 }
 
 form.addEventListener("change", (e) => {
-  if (e.target.name === "type") typeWissel()
+  if (e.target.name === "type" || e.target.name === "demo") typeWissel()
   if (e.target.name === "factuur_bedrijf") {
     toonBedrijf()
     if (form.factuur_bedrijf.checked) form.organisatie_naam.focus()
@@ -103,6 +121,7 @@ form.btw_nummer.addEventListener("blur", () => {
 if (["onderneming", "centrale"].includes(new URLSearchParams(location.search).get("type"))) {
   form.type.value = "onderneming"
 }
+if (new URLSearchParams(location.search).get("demo") === "1") form.demo.checked = true
 typeWissel()
 
 form.addEventListener("submit", async (e) => {
@@ -111,6 +130,7 @@ form.addEventListener("submit", async (e) => {
   const fd = Object.fromEntries(new FormData(form))
   fd.akkoord = form.akkoord.checked
   fd.factuur_bedrijf = form.factuur_bedrijf.checked
+  fd.demo = isDemo()
   const knop = document.getElementById("verstuur")
   knop.disabled = true
   try {
@@ -121,7 +141,10 @@ form.addEventListener("submit", async (e) => {
     })
     const body = await res.json().catch(() => ({}))
     if (!res.ok) throw new Error(body.fout || "Versturen lukte niet. Probeer later opnieuw.")
-    if (fd.type === "onderneming")
+    if (fd.demo) {
+      document.getElementById("bedankt").querySelector("h2").textContent = "Demotoegang aangevraagd"
+      document.getElementById("bedankt-tekst").textContent = `Bedankt. We bekijken je aanvraag zo snel mogelijk. Na goedkeuring krijg je een mail om je wachtwoord te kiezen; daarna heb je ${demoDagen} dagen toegang tot de volledige cursus, zonder kosten.`
+    } else if (fd.type === "onderneming")
       document.getElementById("bedankt-tekst").textContent =
         "Bedankt. We bezorgen zo snel mogelijk de factuur. Na betaling krijgt de contactpersoon per e-mail toegang als beheerder en maakt dan zelf de logins aan voor de medewerkers."
     form.classList.add("verborgen")

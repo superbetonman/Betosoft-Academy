@@ -3,6 +3,8 @@ import { db, json, fout, dbFout, tekst, geheel, btwVeld, UUID, EMAIL, DATUM } fr
 import { aangemeld, eigenAanvraag, isBeheer, type Gebruiker } from "../lib/sessie.mts"
 import { maakUitnodiging } from "../lib/uitnodiging.mts"
 import { hashWachtwoord, wachtwoordFout } from "../lib/wachtwoord.mts"
+import { meldAanvraag, stuurDagrapport, basisUrl, esc as escM } from "../lib/melding.mts"
+import { verstuur, mailGeconfigureerd } from "../lib/mail.mts"
 import { laadDeelnemers, laadCursussen, laadStructuren, leerlijn, stand, reikAttestUit, volleNaam, gegevensCode } from "../lib/leerlijn.mts"
 
 // Cursussen met een Franse versie: zelfde lijst als FR_META in functions/cursus.mts (pas beide samen aan).
@@ -11,7 +13,7 @@ const FR_DEMO = new Set(["BMC"])
 type Handler = (p: { b: any; q: URLSearchParams; id?: string; ik: Gebruiker; req: Request }) => Promise<Response>
 
 /** Enkel de superadmin mag prijzen, instellingen en beheerders wijzigen. */
-const SUPERADMIN = new Set(["POST producten/wijzig", "POST instellingen", "POST beheerders", "POST beheerders/actief"])
+const SUPERADMIN = new Set(["POST producten/wijzig", "POST instellingen", "POST instellingen/meldingen", "POST beheerders", "POST beheerders/actief"])
 
 const sql = () => db()
 
@@ -25,6 +27,39 @@ function id(v: unknown) {
 function datum(v: unknown) {
   const s = tekst(v, 10)
   return s && DATUM.test(s) ? s : null
+}
+
+/** Mail aan de persoon na het activeren of hernieuwen van een gratis demotoegang (met de uitnodiging als hij nog geen wachtwoord heeft). */
+async function mailDemotoegang(aid: string, uitnodiging: string | null, req: Request) {
+  if (!mailGeconfigureerd()) return false
+  const [a] = await sql()`
+    SELECT a.type::text AS type, a.email::text AS email, a.voornaam, coalesce(a.taal, oa.taal, g.taal) AS taal, p.naam AS product, tr.eind_datum::text AS eind
+    FROM aanvragen a JOIN toegangsrechten tr ON tr.id = a.toegangsrecht_id OR (a.toegangsrecht_id IS NULL AND tr.aanvraag_id = a.id)
+    JOIN producten p ON p.id = tr.product_id LEFT JOIN gebruikers g ON g.id = a.gebruiker_id LEFT JOIN aanvragen oa ON oa.id = tr.aanvraag_id
+    WHERE a.id = ${aid} LIMIT 1`
+  if (!a) return false
+  const fr = a.taal === "fr"
+  const tot = a.eind ? a.eind.split("-").reverse().join(".") : ""
+  const link = uitnodiging ?? `${basisUrl(req)}/leren/`
+  const knop = uitnodiging ? (fr ? "Choisir mon mot de passe" : "Kies je wachtwoord") : fr ? "Ouvrir la formation" : "Open de cursus"
+  const zin = a.type === "verlenging"
+    ? fr ? `Votre accès gratuit à <strong>${escM(a.product)}</strong> est prolongé jusqu'au ${tot} inclus.` : `Je gratis toegang tot <strong>${escM(a.product)}</strong> loopt opnieuw, tot en met ${tot}.`
+    : fr ? `Vous avez un accès gratuit à <strong>${escM(a.product)}</strong> jusqu'au ${tot} inclus.` : `Je hebt gratis toegang tot <strong>${escM(a.product)}</strong>, tot en met ${tot}.`
+  const extra = uitnodiging
+    ? fr ? "Choisissez d'abord votre mot de passe (lien valable 14 jours)." : "Kies eerst je wachtwoord (de link werkt 14 dagen)."
+    : ""
+  const m = await verstuur({
+    naar: a.email,
+    naarNaam: a.voornaam,
+    onderwerp: fr ? `Votre accès démo à ${a.product}` : `Je demotoegang tot ${a.product}`,
+    html: `<div style="font:15px/1.5 system-ui,Segoe UI,Arial,sans-serif;color:#1d2a30;max-width:600px">
+      <p>${fr ? "Bonjour" : "Hallo"} ${escM(a.voornaam || "")},</p><p>${zin} ${extra}</p>
+      <p><a href="${link}" style="display:inline-block;background:#B25C31;color:#fff;padding:10px 16px;border-radius:4px;text-decoration:none;font-weight:600">${knop}</a></p>
+      <p style="color:#4e5f66;font-size:13px">${fr ? "Après cette période, vous pouvez demander des jours supplémentaires depuis « Mon parcours ». Des questions ? Répondez à ce mail." : "Daarna kun je op Mijn leerlijn nog dagen aanvragen. Vragen? Antwoord gewoon op deze mail."}</p>
+      <p>Betosoft Academy</p></div>`,
+    tekst: `${zin.replace(/<[^>]+>/g, "")} ${extra}\n\n${link}\n\nBetosoft Academy`,
+  })
+  return m.ok
 }
 
 const routes: Record<string, Handler> = {
@@ -51,8 +86,9 @@ const routes: Record<string, Handler> = {
     const rijen = await sql()`
       SELECT a.id, a.type, a.status, a.voornaam, a.achternaam, a.email, a.telefoon, a.organisatie_naam, a.btw_nummer,
              a.adres, a.aantal_plaatsen, a.opmerking, a.factuurnummer, a.ingediend_op, a.verwerkt_op, a.bedrag_excl_btw, a.toegangsrecht_id, a.organisatie_id,
-             p.naam AS product, p.prijs_excl_btw, p.periode, p.geldigheid_maanden
-      FROM aanvragen a LEFT JOIN producten p ON p.id = a.product_id
+             p.naam AS product, p.prijs_excl_btw, p.periode, p.geldigheid_maanden, a.demo,
+             COALESCE(instelling_getal('demo_dagen')::int, 7) AS demo_dagen, tr.eind_datum::text AS recht_eind
+      FROM aanvragen a LEFT JOIN producten p ON p.id = a.product_id LEFT JOIN toegangsrechten tr ON tr.id = a.toegangsrecht_id
       WHERE (${status}::text IS NULL AND a.status IN ('nieuw','gefactureerd')) OR a.status::text = ${status}::text
       ORDER BY a.ingediend_op DESC LIMIT 300`
     return json({ aanvragen: rijen })
@@ -72,13 +108,19 @@ const routes: Record<string, Handler> = {
   "POST aanvragen/activeer": async ({ b, id: aid, req, ik }) => {
     const f = tekst(b.factuurnummer, 60)
     const start = datum(b.start_datum)
-    const [r] = await sql()`SELECT activeer_aanvraag(${aid}::uuid, ${f}, COALESCE(${start}::date, current_date)) AS recht`
+    const [a] = await sql()`SELECT demo FROM aanvragen WHERE id = ${aid}`
+    if (!a) return fout("Aanvraag niet gevonden.", 404)
+    // Gratis demotoegang (migratie 015): zonder factuur, met een einddatum na demo_dagen
+    const [r] = a.demo
+      ? await sql()`SELECT activeer_demo(${aid}::uuid, COALESCE(${start}::date, current_date)) AS recht`
+      : await sql()`SELECT activeer_aanvraag(${aid}::uuid, ${f}, COALESCE(${start}::date, current_date)) AS recht`
     // Uitnodiging voor wie nog geen wachtwoord heeft (cursist of beheerder van de centrale)
     const [g] = await sql()`
       SELECT g.id, coalesce(g.voornaam, g.email::text) AS wie FROM aanvragen a JOIN gebruikers g ON g.id = a.gebruiker_id
       WHERE a.id = ${aid} AND a.type::text <> 'verlenging' AND g.wachtwoord_hash IS NULL AND g.actief`
     const uitnodiging = g ? { ...(await maakUitnodiging(req, g.id, ik.id)), wie: g.wie } : null
-    return json({ ok: true, recht: r.recht, uitnodiging })
+    const gemaild = a.demo ? await mailDemotoegang(aid!, uitnodiging?.link ?? null, req) : false
+    return json({ ok: true, recht: r.recht, uitnodiging, gemaild })
   },
 
   "POST aanvragen/weiger": async ({ b, id: aid }) => {
@@ -646,9 +688,55 @@ const routes: Record<string, Handler> = {
   "GET demo": async () => {
     const rijen = await sql()`
       SELECT id, naam, email::text AS email, telefoon, onderneming, cursus, taal, verstuurd_via, aangevraagd_op, bevestigd_op,
-             laatst_bezocht_op, bezoeken, cursussen_bekeken
+             laatst_bezocht_op, bezoeken, cursussen_bekeken, gedeactiveerd_op
       FROM demo_bezoekers ORDER BY aangevraagd_op DESC LIMIT 1000`
     return json({ bezoekers: rijen })
+  },
+
+  // Deactiveren geldt voor het e-mailadres: alle aanvragen van die persoon, en geen nieuwe (migratie 015)
+  "POST demo/actief": async ({ b, id: did }) => {
+    const actief = b.actief === true
+    const rijen = await sql()`
+      UPDATE demo_bezoekers SET gedeactiveerd_op = ${actief ? null : new Date().toISOString()}::timestamptz
+      WHERE email = (SELECT email FROM demo_bezoekers WHERE id = ${did}) RETURNING id, email::text AS email`
+    if (!rijen.length) return fout("Demo-bezoeker niet gevonden.", 404)
+    await sql()`SELECT log_actie(${actief ? "demo_geactiveerd" : "demo_gedeactiveerd"}, 'demo_bezoeker', ${did}::uuid, ${JSON.stringify({ email: rijen[0].email, lijnen: rijen.length })}::jsonb)`
+    return json({ ok: true, lijnen: rijen.length })
+  },
+
+  "POST demo/verwijder": async ({ id: did }) => {
+    const [r] = await sql()`DELETE FROM demo_bezoekers WHERE id = ${did} RETURNING email::text AS email, naam, cursus`
+    if (!r) return fout("Demo-bezoeker niet gevonden.", 404)
+    await sql()`SELECT log_actie('demo_verwijderd', 'demo_bezoeker', ${did}::uuid, ${JSON.stringify(r)}::jsonb)`
+    return json({ ok: true })
+  },
+
+  // ---------- Meldingen per mail en dagrapport (migratie 015) ----------
+  "POST instellingen/meldingen": async ({ b }) => {
+    const adressen = String(b.melding_email ?? "").split(/[,;\s]+/).map((e) => e.trim()).filter(Boolean)
+    const fouten = adressen.filter((e) => !EMAIL.test(e))
+    if (fouten.length) return fout(`Geen geldig e-mailadres: ${fouten.join(", ")}`)
+    if (adressen.length > 10) return fout("Maximaal 10 ontvangers.")
+    const dagen = Number(b.demo_dagen)
+    if (!Number.isInteger(dagen) || dagen < 1 || dagen > 60) return fout("Demotoegang: 1 tot 60 dagen.")
+    const waarden: Record<string, unknown> = {
+      melding_email: adressen.join(", "),
+      melding_demo: b.melding_demo === true,
+      melding_aanvraag: b.melding_aanvraag === true,
+      dagrapport: b.dagrapport === true,
+      demo_dagen: dagen,
+    }
+    for (const [k, v] of Object.entries(waarden))
+      await sql()`UPDATE instellingen SET waarde = ${JSON.stringify(v)}::jsonb, gewijzigd_op = now() WHERE sleutel = ${k}`
+    await sql()`SELECT log_actie('instellingen_gewijzigd', 'instellingen', NULL, ${JSON.stringify(waarden)}::jsonb)`
+    return json({ ok: true })
+  },
+
+  "POST rapport": async ({ ik }) => {
+    if (!mailGeconfigureerd()) return fout("De mail is niet ingesteld (BREVO_API_KEY en MAIL_AFZENDER in Netlify).")
+    const r = await stuurDagrapport({ forceer: true, naar: tekst(ik.email, 254) ? [ik.email as string] : undefined })
+    if (!r.verstuurd) return fout("Het rapport kon niet verstuurd worden.", 502)
+    return json({ ok: true, naar: r.aan })
   },
 
   // ---------- Logboek ----------

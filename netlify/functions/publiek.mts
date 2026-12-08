@@ -1,5 +1,6 @@
 import type { Config, Context } from "@netlify/functions"
 import { db, json, fout, dbFout, tekst, geheel, btwVeld, EMAIL, UUID } from "../lib/db.mts"
+import { meldAanvraag } from "../lib/melding.mts"
 
 export default async (req: Request, context: Context) => {
   const pad = new URL(req.url).pathname
@@ -22,7 +23,7 @@ export default async (req: Request, context: Context) => {
       // Publieke regels voor de startpagina (verlenging en btw); enkel getallen uit de tabel instellingen.
       const rijen = await sql`
         SELECT sleutel, waarde #>> '{}' AS waarde FROM instellingen
-        WHERE sleutel IN ('verlenging_maanden', 'verlenging_prijs_pct', 'verlenging_max', 'verlenging_venster_maanden', 'btw_pct')`
+        WHERE sleutel IN ('verlenging_maanden', 'verlenging_prijs_pct', 'verlenging_max', 'verlenging_venster_maanden', 'btw_pct', 'demo_dagen')`
       const regels: Record<string, number> = {}
       for (const r of rijen) {
         const n = Number(r.waarde)
@@ -41,8 +42,13 @@ export default async (req: Request, context: Context) => {
       // Valkuil voor robots: echte bezoekers zien dit veld niet.
       if (tekst(b.website)) return json({ ok: true })
 
+      // Gratis demotoegang (migratie 015): enkel als persoon, zonder factuur; Betosoft keurt goed in Beheer → Aanvragen.
+      const demo = b.demo === true
+      const taal = b.taal === "fr" ? "fr" : null
+      const F = (nl: string, fr: string) => (taal ? fr : nl)
+
       // Een onderneming heet in de databank nog 'centrale' (aanvraagtype); het formulier mag beide sturen.
-      const type = b.type === "onderneming" || b.type === "centrale" ? "centrale" : b.type === "individueel" ? "individueel" : null
+      const type = demo ? "individueel" : b.type === "onderneming" || b.type === "centrale" ? "centrale" : b.type === "individueel" ? "individueel" : null
       const email = tekst(b.email, 254)
       const voornaam = tekst(b.voornaam, 80)
       const achternaam = tekst(b.achternaam, 80)
@@ -52,6 +58,21 @@ export default async (req: Request, context: Context) => {
       if (!email || !EMAIL.test(email)) return fout("Vul een geldig e-mailadres in.")
       if (!product || !UUID.test(product)) return fout("Kies een cursusonderdeel.")
       if (b.akkoord !== true) return fout("Bevestig dat je de voorwaarden en de privacyverklaring aanvaardt.")
+
+      if (demo) {
+        const [p] = await sql`SELECT id FROM producten WHERE id = ${product} AND type <> 'abonnement' AND product_te_koop(id)`
+        if (!p) return fout(F("Kies een cursus voor de demotoegang.", "Choisissez une formation pour l'accès démo."))
+        const [{ n }] = await sql`SELECT count(*)::int AS n FROM aanvragen WHERE email = ${email} AND ingediend_op > now() - interval '1 day'`
+        if (n >= 5) return fout(F("Je hebt vandaag al meerdere aanvragen ingediend. We nemen contact met je op.", "Vous avez déjà envoyé plusieurs demandes aujourd'hui. Nous vous contacterons."), 429)
+        const [open] = await sql`SELECT 1 FROM aanvragen WHERE email = ${email} AND product_id = ${product} AND demo AND status IN ('nieuw','gefactureerd')`
+        if (open) return fout(F("Je vroeg al een demotoegang aan voor deze cursus. We bekijken ze zo snel mogelijk.", "Vous avez déjà demandé un accès démo pour cette formation. Nous la traitons au plus vite."), 409)
+        const [a] = await sql`
+          INSERT INTO aanvragen (type, voornaam, achternaam, email, telefoon, organisatie_naam, product_id, aantal_plaatsen, opmerking, bedrag_excl_btw, demo, taal)
+          VALUES ('individueel', ${voornaam}, ${achternaam}, ${email}, ${tekst(b.telefoon, 40)}, ${tekst(b.demo_onderneming, 160)},
+                  ${product}, 1, ${tekst(b.opmerking, 1000)}, 0, true, ${taal}) RETURNING id`
+        await meldAanvraag(a.id, req)
+        return json({ ok: true, demo: true })
+      }
 
       // Facturatie: een onderneming altijd op naam en btw-nummer; een persoon kan kiezen voor een factuur op een bedrijf.
       const opBedrijf = type === "centrale" || b.factuur_bedrijf === true
@@ -72,11 +93,12 @@ export default async (req: Request, context: Context) => {
       const [{ n }] = await sql`SELECT count(*)::int AS n FROM aanvragen WHERE email = ${email} AND ingediend_op > now() - interval '1 day'`
       if (n >= 5) return fout("Je hebt vandaag al meerdere aanvragen ingediend. We nemen contact met je op.", 429)
 
-      await sql`
-        INSERT INTO aanvragen (type, voornaam, achternaam, email, telefoon, organisatie_naam, btw_nummer, adres, product_id, aantal_plaatsen, opmerking)
+      const [a] = await sql`
+        INSERT INTO aanvragen (type, voornaam, achternaam, email, telefoon, organisatie_naam, btw_nummer, adres, product_id, aantal_plaatsen, opmerking, taal)
         VALUES (${type}, ${voornaam}, ${achternaam}, ${email}, ${tekst(b.telefoon, 40)},
                 ${bedrijf}, ${btw}, ${tekst(b.adres, 300)},
-                ${product}, ${plaatsen}, ${tekst(b.opmerking, 1000)})`
+                ${product}, ${plaatsen}, ${tekst(b.opmerking, 1000)}, ${taal}) RETURNING id`
+      await meldAanvraag(a.id, req)
       return json({ ok: true })
     }
 

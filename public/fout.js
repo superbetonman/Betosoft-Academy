@@ -1,7 +1,7 @@
 // Betosoft Academy — foutmelder op elke pagina (ook in de cursussen), naar het model van de bevindingen in Betosoft.
 // Knop rechts op het scherm › melding over dit scherm, een onderdeel aanduiden, of mijn meldingen bekijken.
 // Werkt zonder stijlblad van de pagina: alle opmaak zit hieronder, met eigen klassen (bfm-).
-const VERSIE = "academy 0.3"
+const VERSIE = "academy 0.4"
 // Franstalige pagina's (lang="fr…", bv. /fr/ en de Franse demo): de knop en de vensters in het Frans. De soort melding gaat in het Nederlands naar de server.
 const FRT = (document.documentElement.lang || "").toLowerCase().startsWith("fr")
 const L = (nl, fr) => (FRT ? fr : nl)

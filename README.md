@@ -161,6 +161,30 @@ Netlify (`betosoft-academy`, statische pagina's + functies in Frankfurt) en Neon
   melding over het scherm of over een aangeduid onderdeel, met ernst, automatische context en schermafbeelding.
 - Opvolging in **Beheer → Meldingen** (status en antwoord); aangemelde gebruikers zien hun meldingen via *Mijn meldingen*.
 
+## Mails naar Betosoft en dagrapport (migratie 015)
+- Mail bij elke nieuwe **demo-aanvraag** (demoformulier) en elke nieuwe **aanvraag** (inschrijving, gratis demotoegang, bestelling
+  van een onderneming, verlenging door een onderneming, hernieuwing van een demotoegang). `lib/melding.mts`; een mislukte mail laat de aanvraag nooit mislukken.
+- **Dagrapport** elke ochtend om 6.00 UTC (geplande functie `functions/dagrapport.mts`): demo-aanvragen en -bezoeken, aanvragen,
+  lopende demotoegang, wie zich aanmeldde, wie actief was in welke cursus, attesten en meldingen van de laatste 24 uur.
+  Met de hand: *Beheer → Instellingen → Rapport nu naar mij sturen*.
+- Ontvangers en aan/uit: *Beheer → Instellingen → Meldingen per mail* (`instellingen`: `melding_email`, `melding_demo`,
+  `melding_aanvraag`, `dagrapport`). Zonder ontvangers gaat alles naar de actieve superadmins. Nodig: `BREVO_API_KEY` en `MAIL_AFZENDER`.
+
+## Demo-bezoekers beheren (migratie 015)
+- De demo is publiek: iedereen die `/demo/<CODE>/` of `/fr/demo/<CODE>/` opent (ook via een doorgestuurde link), kan het formulier invullen.
+- *Beheer → Demo*: **Deactiveren** sluit de demo voor dat e-mailadres (alle lijnen; link, code en cookie werken niet meer, een nieuwe
+  aanvraag wordt geweigerd); **Activeren** zet ze terug. **Verwijderen** wist één lijn. Alles komt in het logboek.
+
+## Gratis demotoegang tot de volledige cursus (migratie 015)
+- Inschrijfformulier (NL en FR): vinkje **Gratis demotoegang** (of de link `/aanvragen/?demo=1`). Enkel als persoon, enkel een cursus
+  (geen abonnement), zonder facturatie. De aanvraag staat in *Beheer → Aanvragen* als "gratis demotoegang" (`aanvragen.demo`).
+- **Activeren** (geen factuurnummer nodig, `activeer_demo`): een toegangsrecht met `demo = true`, `platform_vereist = false` en een
+  einddatum na `demo_dagen` dagen (standaard 7, *Beheer → Instellingen*). De persoon krijgt meteen een mail met de link om een wachtwoord te kiezen.
+- Na afloop: de dag erna een mail met de link naar *Mijn leerlijn*; daar (en vanaf 2 dagen voor het einde) staat de knop
+  **Nog 7 dagen aanvragen** (`POST /api/leren/demotoegang/<recht>`, `vraag_demo_verlenging`). Dat wordt een aanvraag
+  "demotoegang hernieuwen"; Betosoft krijgt een mail en activeert: opnieuw `demo_dagen` dagen vanaf vandaag, met een mail aan de persoon.
+  De cursus zelf toont bij een afgelopen demotoegang "Je demotoegang is afgelopen" met dezelfde link.
+
 ## Databank
 - `migraties/002_versies.sql`: versies, instellingen, verlengingen, locaties, uitnodigingen, medewerkerstand.
 - `migraties/003_cursusapps_meldingen.sql`: cursusbestanden, voortgang per cursusapp, meldingen; cursussen LAB, DSP, MENG, AI open met modules en producten.
@@ -185,13 +209,16 @@ Netlify (`betosoft-academy`, statische pagina's + functies in Frankfurt) en Neon
 - `migraties/014_demo_code.sql`: code van 6 cijfers in de demomail (24 uur, max. 5 pogingen, `POST /api/demo/code`); de demo opent nooit meer zonder mail. Cookies van aanvragen zonder mail gelden niet meer.
   met acht modules en product `CRS-BT3`, op "niet tonen"; de abonnementen heten "Academy-abonnement". Uitvoeren na het opladen van de
   nieuwe cursusbestanden; daarna elke cursus één keer openen als beheerder om de lessenlijst te bevestigen.
-- Bedrijfsregels zitten in databankfuncties: `activeer_aanvraag`, `verleng_recht`, `vraag_verlenging`, `wijs_plaats_toe`,
+- `migraties/015_demo_beheer_meldingen.sql`: demo-bezoekers deactiveren (`gedeactiveerd_op`), gratis demotoegang (`aanvragen.demo`,
+  `aanvragen.taal`, `toegangsrechten.demo`, `activeer_demo`, `vraag_demo_verlenging`) en de instellingen voor meldingen, dagrapport en `demo_dagen`.
+- Bedrijfsregels zitten in databankfuncties: `activeer_aanvraag`, `activeer_demo`, `vraag_demo_verlenging`, `verleng_recht`, `vraag_verlenging`, `wijs_plaats_toe`,
   `voeg_cursist_toe`, `nieuwe_versie`, `beoordeel_wijziging`, `publiceer_versie`, `zet_op_versie`. Elke actie komt in `auditlog`.
 
 ## Omgevingsvariabelen (Netlify, productie)
 - `DATABASE_URL` – verbinding met Neon
 - `SESSIE_GEHEIM` – sleutel voor de aanmeldsessie
-- `BREVO_API_KEY`, `MAIL_AFZENDER` (geverifieerd in Brevo), optioneel `MAIL_AFZENDER_NAAM` – attesten mailen (zonder: eigen mailprogramma)
+- `BREVO_API_KEY`, `MAIL_AFZENDER` (geverifieerd in Brevo), optioneel `MAIL_AFZENDER_NAAM` – attesten, demolinks, meldingen aan Betosoft,
+  dagrapport en mails over de demotoegang (zonder: attesten via het eigen mailprogramma, de rest wordt niet gemaild)
 
 ## Lokaal controleren
 ```

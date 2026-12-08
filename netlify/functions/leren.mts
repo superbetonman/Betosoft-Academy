@@ -2,11 +2,13 @@ import type { Config, Context } from "@netlify/functions"
 import { db, json, fout, dbFout, UUID } from "../lib/db.mts"
 import { aangemeld, eigenAanvraag, isBeheer, type Gebruiker } from "../lib/sessie.mts"
 import { CURSUSCODE, magCursus, magGegevens, platformOntbreekt } from "../lib/cursustoegang.mts"
+import { meldAanvraag } from "../lib/melding.mts"
 import { laadDeelnemers, leerlijn, valideerStructuur, telLessen, telToetsen, korteNaam, volleNaam, NIVEAUS, PUNTEN, BADGES } from "../lib/leerlijn.mts"
 
 /**
  * Leeromgeving:
- *   GET    /api/leren/leerlijn                  mijn leerlijn: cursussen, voortgang per module, punten, badges, attesten
+ *   GET    /api/leren/leerlijn                  mijn leerlijn: cursussen, voortgang per module, punten, badges, attesten, demotoegang
+ *   POST   /api/leren/demotoegang/<recht>       gratis demotoegang: nog demo_dagen dagen aanvragen (Betosoft keurt goed)
  *   GET    /api/leren/scores[?bedrijf=<id>]      klassement algemeen, per bedrijf en binnen het eigen bedrijf
  *   GET    /api/leren/cursussen                 cursussen voor de aangemelde gebruiker (beheerders: alle, als tester)
  *   PUT    /api/leren/structuur/<CODE>          lessenlijst van de cursusapp (door cursus-academie.js)
@@ -50,11 +52,24 @@ export default async (req: Request, context: Context) => {
         ik: { id: g.id, naam: volleNaam(g), voornaam: g.voornaam, rol: g.rol, bedrijf: l.bedrijf, locatie: l.locatie },
         beheer,
         platform_ontbreekt: await platformOntbreekt(g),
+        demotoegang: await sql`
+          SELECT tr.id, p.naam AS product, tr.eind_datum::text AS eind_datum, tr.eind_datum < current_date AS verlopen,
+                 (tr.eind_datum - current_date)::int AS dagen_over, COALESCE(instelling_getal('demo_dagen')::int, 7) AS demo_dagen,
+                 EXISTS (SELECT 1 FROM aanvragen a WHERE a.toegangsrecht_id = tr.id AND a.demo AND a.status IN ('nieuw','gefactureerd')) AS aangevraagd
+          FROM toegangsrechten tr JOIN producten p ON p.id = tr.product_id
+          WHERE tr.demo AND tr.gebruiker_id = ${g.id} AND tr.status = 'actief' ORDER BY tr.eind_datum DESC`,
         cursussen: l.cursussen.filter((c) => beheer || c.toegang || c.deels || c.af > 0),
         totaal: l.totaal,
         attesten: l.attesten,
         regels: { punten: PUNTEN, niveaus: NIVEAUS },
       })
+    }
+
+    // ---------- Gratis demotoegang: nog dagen aanvragen (migratie 015) ----------
+    if (delen[0] === "demotoegang" && delen[1] && UUID.test(delen[1]) && req.method === "POST") {
+      const [r] = await sql`SELECT vraag_demo_verlenging(${delen[1]}::uuid, ${g.id}::uuid) AS id`
+      await meldAanvraag(r.id, req)
+      return json({ ok: true })
     }
 
     // ---------- Scores ----------
