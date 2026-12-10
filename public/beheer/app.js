@@ -166,6 +166,8 @@ async function producten() {
 
 // =============== OVERZICHT ===============
 const tabs = {}
+// Knoppen met data-actie; vooraan gedeclareerd, want sommige tabs (Demo) voegen er al vroeger in het bestand acties aan toe
+const acties = {}
 tabs.overzicht = async () => {
   const { cijfers: c, aflopend } = await api("/api/beheer/overzicht")
   inhoud.innerHTML = `
@@ -964,7 +966,6 @@ async function vernieuwMeldteller() {
 }
 
 // =============== ACTIES ===============
-const acties = {}
 
 acties.meldFilter = ({ f }) => {
   meldFilter = f
